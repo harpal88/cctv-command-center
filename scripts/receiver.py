@@ -215,6 +215,16 @@ def health():
     except Exception as e:
         return jsonify(status="error", error=str(e)), 500
 
+@app.route("/", methods=["GET"])
+def index():
+    return jsonify(
+        service="sentinel-receiver",
+        status="running",
+        endpoints={
+            "health": "GET /health",
+            "event":  "POST /event (X-Auth-Key required)",
+        },
+    )
 
 @app.route("/event", methods=["POST"])
 def receive_event():
