@@ -1,30 +1,35 @@
-# Virtual Environment
+# Virtual environments
 venv/
 ENV/
 env/
+backend/venv/
 
-# Python Cache & Bytecode
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 
-# Environment Variables & Secrets
+# Secrets & credentials — MUST be ignored
 .env
 .env.local
+discovery_out/
+sentinel_cookie.txt
+plate_images/
 
-# IDEs & Editors
+# Runtime output
+*.jsonl
+logs/
+
+# IDEs
 .vscode/
 .idea/
 
-# Node / Frontend
+# Node
 node_modules/
 dist/
 build/
 
-# Media & Temp Files
+# Media
 *.mp4
 *.avi
-*.jpg
-*.png
-logs/
