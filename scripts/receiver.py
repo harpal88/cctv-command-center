@@ -121,10 +121,36 @@ def lookup_watchlist(cur, normalized_plate: str):
 
 
 def insert_event(cur, payload: dict, image_path: str | None,
-                 vehicle_image_path: str | None) -> int:
-    """Insert into events, return event_id. Uses ON CONFLICT to dedupe retries."""
+                 vehicle_image_path: str | None) -> tuple[int, bool]:
+    """Insert or dedup. Returns (event_id, created_flag)."""
     plate_raw = payload.get("plate_number") or payload.get("plate") or ""
     norm = normalize_plate(plate_raw)
+    camera_id = payload.get("camera_id")
+    stage = payload.get("event_stage", "FINAL")
+
+    # ---- window dedup: one FINAL event per camera+plate per 60s ----
+    if stage == "FINAL" and norm and camera_id:
+        cur.execute(
+            """
+            SELECT event_id, confidence
+            FROM events
+            WHERE camera_id = %s
+              AND normalized_plate = %s
+              AND event_stage = 'FINAL'
+              AND received_at > now() - interval '60 seconds'
+            ORDER BY received_at DESC
+            LIMIT 1
+            """,
+            (camera_id, norm),
+        )
+        row = cur.fetchone()
+        if row is not None:
+            existing_id, existing_conf = row
+            new_conf = payload.get("confidence") or 0.0
+            if new_conf <= (existing_conf or 0.0):
+                return existing_id, False   # duplicate — skip
+            cur.execute("DELETE FROM events WHERE event_id = %s", (existing_id,))
+            # fall through — insert new (better) one
 
     cur.execute(
         """
@@ -177,7 +203,7 @@ def insert_event(cur, payload: dict, image_path: str | None,
             Json(payload),
         ),
     )
-    return cur.fetchone()[0]
+    return cur.fetchone()[0], True
 
 
 def insert_alert(cur, event_id: int, camera_id: str,
@@ -263,14 +289,18 @@ def receive_event():
     try:
         with conn:
             with conn.cursor() as cur:
-                event_id = insert_event(cur, payload, plate_img_path, vehicle_img_path)
+                event_id, created = insert_event(
+                    cur, payload, plate_img_path, vehicle_img_path
+                )
 
-                watch = lookup_watchlist(cur, norm_plate)
+                watch = None
                 alert_id = None
-                if watch:
-                    alert_id = insert_alert(
-                        cur, event_id, camera_id, norm_plate, watch
-                    )
+                if created:
+                    watch = lookup_watchlist(cur, norm_plate)
+                    if watch:
+                        alert_id = insert_alert(
+                            cur, event_id, camera_id, norm_plate, watch
+                        )
 
         # 5. Log
         match_str = " ⚠ WATCHLIST" if watch else ""

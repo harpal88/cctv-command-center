@@ -201,14 +201,7 @@ def alerts():
     """))
 
 
-@app.get("/api/watchlist")
-def watchlist():
-    return jsonify(query("""
-        SELECT watchlist_id, plate_number, normalized_plate,
-               reason, priority, source, category, active, created_at
-        FROM watchlist
-        ORDER BY active DESC, priority DESC, created_at DESC
-    """))
+
 
 
 @app.get("/api/vehicle/<plate>/history")
@@ -258,6 +251,112 @@ def vehicle_history(plate):
         "last_seen":  events[-1]["received_at"] if events else None,
         "events": events,
     })
+@app.route("/api/watchlist", methods=["GET", "POST"])
+def watchlist():
+    if request.method == "POST":
+        body = request.get_json(force=True) or {}
+
+        plate = (body.get("plate_number") or "").strip().upper()
+        if not plate:
+            return jsonify({"error": "plate_number is required"}), 400
+
+        norm = "".join(ch for ch in plate if ch.isalnum())
+        category = body.get("category") or "STOLEN"
+        priority = (body.get("priority") or "MEDIUM").upper()
+        source   = body.get("source") or "Manual"
+        reason   = body.get("reason") or f"Manual entry: {category}"
+
+        allowed_prio = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+        if priority not in allowed_prio:
+            return jsonify({"error": f"priority must be one of {sorted(allowed_prio)}"}), 400
+
+        with db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO watchlist (
+                      plate_number, normalized_plate, reason,
+                      category, priority, source, active
+                    ) VALUES (%s, %s, %s, %s, %s, %s, TRUE)
+                    ON CONFLICT (normalized_plate, source) WHERE active
+                    DO UPDATE SET
+                      reason     = EXCLUDED.reason,
+                      category   = EXCLUDED.category,
+                      priority   = EXCLUDED.priority,
+                      updated_at = now()
+                    RETURNING watchlist_id, plate_number, normalized_plate,
+                              category, priority, source, reason, active, created_at
+                    """,
+                    (plate, norm, reason, category, priority, source),
+                )
+                row = cur.fetchone()
+            conn.commit()
+
+        return jsonify(dict(row)), 201
+
+    # GET — unchanged
+    return jsonify(query("""
+        SELECT watchlist_id, plate_number, normalized_plate,
+               reason, priority, source, category, active, created_at
+        FROM watchlist
+        ORDER BY active DESC, priority DESC, created_at DESC
+    """))
+
+@app.delete("/api/watchlist/<int:watchlist_id>")
+def deactivate_watchlist_entry(watchlist_id):
+    """Soft-delete: flip active to false."""
+    with db() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """
+                UPDATE watchlist
+                SET active = FALSE, updated_at = now()
+                WHERE watchlist_id = %s
+                RETURNING watchlist_id, plate_number, active
+                """,
+                (watchlist_id,),
+            )
+            row = cur.fetchone()
+        conn.commit()
+
+    if not row:
+        return jsonify({"error": "entry not found"}), 404
+    return jsonify(dict(row))
+
+@app.post("/api/alerts/<int:alert_id>/status")
+def update_alert_status(alert_id):
+    """Update alert status: ACKNOWLEDGED, RESOLVED, FALSE_POSITIVE, NEW."""
+    body = request.get_json(force=True) or {}
+    new_status = (body.get("status") or "").upper()
+    allowed = {"NEW", "ACKNOWLEDGED", "RESOLVED", "FALSE_POSITIVE"}
+    if new_status not in allowed:
+        return jsonify({"error": f"status must be one of {sorted(allowed)}"}), 400
+
+    acknowledged_by = body.get("by")  # optional operator id
+
+    with db() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """
+                UPDATE alerts
+                SET status = %s,
+                    acknowledged_at = CASE
+                        WHEN %s = 'ACKNOWLEDGED' AND acknowledged_at IS NULL THEN now()
+                        WHEN %s IN ('NEW') THEN NULL
+                        ELSE acknowledged_at
+                    END,
+                    acknowledged_by = COALESCE(%s, acknowledged_by)
+                WHERE alert_id = %s
+                RETURNING alert_id, status, acknowledged_at, acknowledged_by
+                """,
+                (new_status, new_status, new_status, acknowledged_by, alert_id),
+            )
+            row = cur.fetchone()
+            if not row:
+                return jsonify({"error": "alert not found"}), 404
+        conn.commit()
+
+    return jsonify(dict(row))
 
 
 if __name__ == "__main__":
