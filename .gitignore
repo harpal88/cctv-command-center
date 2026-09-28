@@ -34,3 +34,5 @@ build/
 *.mp4
 *.avi
 run.txt
+cameras_sample.csv
+watchlist_sample.csv

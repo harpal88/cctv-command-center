@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel — Sign in</title>
+<style>
+  :root { --bg:#eef2f7; --surface:#fff; --border:#dde5ee; --ink:#0f1e30;
+          --ink-2:#3d5169; --ink-3:#6b7f95; --blue:#1769aa; --blue-dim:#10588f;
+          --red:#b42332; --red-bg:rgba(180,35,50,0.09); }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font:13px/1.5 -apple-system,BlinkMacSystemFont,
+    "Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  .wrap{height:100%;display:grid;place-items:center;padding:24px}
+  .card{width:min(440px,100%);background:var(--surface);border:1px solid var(--border);
+        border-radius:12px;padding:32px;box-shadow:0 6px 24px rgba(15,30,48,.08)}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+  .crest{width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,var(--blue),var(--blue-dim));
+         display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px}
+  h1{font-size:18px;margin:0}
+  h1 small{display:block;font-size:10px;color:var(--ink-3);
+           letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-top:2px}
+  .roles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px}
+  .role-btn{padding:12px;border:1px solid var(--border);border-radius:8px;
+            background:#f7f9fc;cursor:pointer;text-align:left;transition:all .12s;font:inherit;color:inherit}
+  .role-btn:hover{border-color:var(--blue);background:#fff}
+  .role-btn b{display:block;font-size:12px;font-weight:700;color:var(--ink)}
+  .role-btn span{display:block;font-size:10px;color:var(--ink-3);margin-top:3px}
+  .divider{text-align:center;color:var(--ink-3);font-size:10px;letter-spacing:1px;
+           text-transform:uppercase;margin:16px 0;position:relative}
+  .divider:before,.divider:after{content:"";position:absolute;top:50%;width:38%;height:1px;background:var(--border)}
+  .divider:before{left:0}.divider:after{right:0}
+  label{display:block;font-size:11px;font-weight:700;color:var(--ink-3);
+        letter-spacing:.5px;text-transform:uppercase;margin:14px 0 6px}
+  input{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:6px;
+        font:inherit;background:#f7f9fc;color:var(--ink);outline:none;transition:border-color .12s}
+  input:focus{border-color:var(--blue)}
+  button[type=submit]{width:100%;margin-top:16px;padding:11px;border:0;border-radius:6px;
+         background:var(--blue);color:#fff;font-weight:650;cursor:pointer;font:inherit}
+  button[type=submit]:hover{background:var(--blue-dim)}
+  button[type=submit]:disabled{opacity:.55;cursor:not-allowed}
+  .err{margin-top:12px;padding:10px 12px;background:var(--red-bg);color:var(--red);
+       border:1px solid rgba(180,35,50,.25);border-radius:6px;font-size:12px;display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <form class="card" id="form">
+    <div class="brand">
+      <div class="crest">S</div>
+      <h1>SENTINEL<small>Integrated Video Analytics</small></h1>
+    </div>
+
+    <div class="roles">
+      <button type="button" class="role-btn" data-user="admin"   data-pass="demo123"><b>Admin</b><span>Full access</span></button>
+      <button type="button" class="role-btn" data-user="police"  data-pass="demo123"><b>Police Operator</b><span>Live view + alerts</span></button>
+      <button type="button" class="role-btn" data-user="analyst" data-pass="demo123"><b>Analyst</b><span>Events + reports</span></button>
+      <button type="button" class="role-btn" data-user="viewer"  data-pass="demo123"><b>Viewer</b><span>Read-only</span></button>
+    </div>
+
+    <div class="divider">or sign in manually</div>
+
+    <label for="u">Username</label>
+    <input id="u" autocomplete="username">
+    <label for="p">Password</label>
+    <input id="p" type="password" autocomplete="current-password">
+    <button id="btn" type="submit">Sign in</button>
+    <div class="err" id="err"></div>
+  </form>
+</div>
+<script>
+const API = "http://localhost:5001";
+const $ = id => document.getElementById(id);
+if (localStorage.getItem("sentinel_token")) location.href = "map.html";
+
+async function doLogin(u, p) {
+  $("err").style.display = "none";
+  $("btn").disabled = true;
+  $("btn").textContent = "Signing in…";
+  try {
+    const r = await fetch(API + "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: u, password: p }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Login failed");
+    localStorage.setItem("sentinel_token", d.token);
+    localStorage.setItem("sentinel_user", JSON.stringify(d.user));
+    location.href = "map.html";
+  } catch (e) {
+    $("err").textContent = e.message;
+    $("err").style.display = "block";
+    $("btn").disabled = false;
+    $("btn").textContent = "Sign in";
+  }
+}
+
+document.querySelectorAll(".role-btn").forEach(b =>
+  b.addEventListener("click", () => doLogin(b.dataset.user, b.dataset.pass)));
+
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  doLogin($("u").value.trim(), $("p").value);
+});
+</script>
+</body>
+</html>
