@@ -33,9 +33,27 @@ import threading
 import subprocess
 import logging
 from datetime import datetime, timezone
+import os, urllib.parse
+
 
 from dotenv import load_dotenv
 load_dotenv()
+
+RTSP_USER = os.environ["SENTINEL_EMAIL"]
+RTSP_PASS = os.environ["SENTINEL_PASSWORD"]
+
+def with_credentials(url):
+    u = urllib.parse.urlparse(url)
+    if u.username:  # already has creds — leave alone
+        return url
+    user = urllib.parse.quote(RTSP_USER, safe="")
+    pwd  = urllib.parse.quote(RTSP_PASS, safe="")
+    netloc = f"{user}:{pwd}@{u.hostname}:{u.port or 554}"
+    return u._replace(netloc=netloc).geturl()
+
+
+
+
 
 try:
     import psycopg2
@@ -62,10 +80,19 @@ FPS_DEGRADED_FRAC = 0.30
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
-    datefmt="%H:%M:%S",
+    datefmt="%H:%M:%S"
 )
 log = logging.getLogger("health")
-
+def _inject_rtsp_creds(url: str) -> str:
+    import urllib.parse
+    u = urllib.parse.urlparse(url)
+    if u.username:
+        return url  # already has creds
+    user = urllib.parse.quote(os.environ["CAMERA_RTSP_USER"], safe="")
+    pwd  = urllib.parse.quote(os.environ["CAMERA_RTSP_PASS"], safe="")
+    port = u.port or 554
+    netloc = f"{user}:{pwd}@{u.hostname}:{port}"
+    return u._replace(netloc=netloc).geturl()
 
 ERR_RE = re.compile(
     r"(error|failed|invalid|timeout|unable to|connection refused|"
@@ -88,7 +115,7 @@ def fetch_cameras():
                                     LIMIT 1) AS url,
                                 c.fps AS expected_fps
                             FROM cameras c
-                            WHERE COALESCE(c.status, 'ONLINE') NOT IN ('OFFLINE', 'MAINTENANCE')
+                            WHERE COALESCE(c.status, 'ONLINE') <> 'MAINTENANCE'
                             ORDER BY c.camera_id
                             """
                         )
@@ -105,7 +132,7 @@ def fetch_cameras():
                 "error_count": 1, "notes": "no stream URL configured",
             })
             continue
-        out.append((cid, url, int(expected_fps or 25)))
+        out.append((cid, _inject_rtsp_creds(url), int(expected_fps or 25)))
     return out      # ← you dropped this too
 
 def probe_camera(camera_id, url, expected_fps):

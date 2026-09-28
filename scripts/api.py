@@ -6,6 +6,7 @@ Test: curl localhost:5001/api/camera_health
 
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import contextmanager
 
@@ -16,6 +17,15 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from stream_gateway import gateway as hls_gateway
 
+
+import json
+import select
+import threading
+import time
+import logging
+
+from flask_socketio import SocketIO
+import psycopg2.extensions
 load_dotenv()
 
 DB_CONFIG = {
@@ -28,6 +38,14 @@ DB_CONFIG = {
 
 app = Flask(__name__)
 CORS(app)
+
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
+
+logging.basicConfig(level=logging.INFO,
+                    format="%(asctime)s [%(levelname)s] %(message)s",
+                    datefmt="%H:%M:%S")
+log = logging.getLogger("api")
+
 app.register_blueprint(hls_gateway)
 
 @contextmanager
@@ -440,6 +458,40 @@ def get_health_one(camera_id):
         conn.close()
 
     return jsonify(summary=summary, cameras=cameras)
+
+def _alert_listener():
+    """Background thread: LISTEN alerts_channel, emit each alert to all WS clients."""
+    while True:
+        try:
+            conn = psycopg2.connect(**DB_CONFIG)
+            conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_AUTOCOMMIT)
+            cur = conn.cursor()
+            cur.execute("LISTEN alerts_channel;")
+            log.info("[WS] listening on alerts_channel")
+
+            while True:
+                # 30 s timeout so we can check for shutdown / reconnect
+                if select.select([conn], [], [], 30) == ([], [], []):
+                    continue
+                conn.poll()
+                while conn.notifies:
+                    note = conn.notifies.pop(0)
+                    try:
+                        payload = json.loads(note.payload)
+                    except Exception:
+                        log.warning("[WS] bad payload: %r", note.payload[:200])
+                        continue
+                    socketio.emit("alert", payload)
+                    log.info("[WS] emitted alert_id=%s plate=%s cam=%s",
+                             payload.get("alert_id"),
+                             payload.get("plate_number"),
+                             payload.get("camera_id"))
+        except Exception as e:
+            log.exception("[WS] listener crashed, retrying in 5s: %s", e)
+            time.sleep(5)
+
 if __name__ == "__main__":
-    print("Read API on http://0.0.0.0:5001")
-    app.run(host="0.0.0.0", port=5001, debug=False)
+    threading.Thread(target=_alert_listener, daemon=True).start()
+    print("Read API + WebSocket on http://0.0.0.0:5001")
+    socketio.run(app, host="0.0.0.0", port=5001,
+                 debug=False, allow_unsafe_werkzeug=True)

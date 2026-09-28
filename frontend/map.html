@@ -480,6 +480,7 @@ td.conf.low { color: var(--amber); }
 }
 .status-pill.online { background: var(--green-bg); color: var(--green); border: 1px solid color-mix(in srgb, var(--green) 25%, transparent); }
 .status-pill.offline { background: var(--red-bg); color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 25%, transparent); }
+.status-pill.degraded { background: var(--amber-bg); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 25%, transparent); }
 .status-pill:before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
 .cam-signal {
@@ -1149,6 +1150,7 @@ td.conf.low { color: var(--amber); }
 </div>
 <div class="toast-stack" id="toast-stack"></div>
 
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js"></script>
 <script>
@@ -1388,7 +1390,8 @@ function renderCameras() {
           <div class="cam-name">${esc(c.display_name || "Camera")}</div>
           <div class="cam-id">${esc(c.camera_id || "—")} · ${esc(c.district || "District not set")}</div>
         </div>
-        <span class="status-pill ${online ? "online" : "offline"}">${esc(c.status || "Unknown")}</span>
+          <span class="status-pill ${st}">${esc(c.status || "Unknown")}</span>
+
       </div>
       <div class="cam-signal">
         <div class="signal-placeholder">
@@ -2290,7 +2293,7 @@ function renderCameraHealth() {
           <div class="cam-name">${esc(c.camera_id)}</div>
           <div class="cam-id">checked ${c.checked_at ? fmtTime(c.checked_at) : "never"}</div>
         </div>
-        <span class="status-pill ${cls === "online" ? "online" : "offline"}">${esc(c.status || "UNKNOWN")}</span>
+        <span class="status-pill ${cls}">${esc(c.status || "UNKNOWN")}</span>
       </div>
       <div class="cam-meta" style="grid-template-columns:1fr 1fr;gap:8px 16px">
         <div class="cam-meta-item"><div class="label">FPS</div><div class="value">${fps}</div></div>
@@ -2325,13 +2328,38 @@ $("refresh-health")?.addEventListener("click", loadCameraHealth);
 /* ═══════════════════════════════════════════════════════════
    BOOT
    ═══════════════════════════════════════════════════════════ */
+/* ── Real-time alerts via WebSocket ── */
+const socket = io("http://localhost:5001", {
+  transports: ["websocket", "polling"],
+});
+
+socket.on("connect", () => {
+  console.log("[WS] connected");
+});
+
+socket.on("disconnect", () => {
+  console.log("[WS] disconnected — will auto-reconnect");
+});
+
+socket.on("alert", (a) => {
+  const plate = a.plate_number || "Unknown";
+  const cam   = a.camera_id || "";
+  const prio  = a.priority || "MEDIUM";
+  toast(
+    `⚠ Watchlist match · ${cam}`,
+    `${plate} · ${prio}`,
+    prio === "CRITICAL" ? "bad" : "warn"
+  );
+  loadAlerts();   // refresh the visible list
+});
+
 loadHealth();
 loadCameras();
 loadLive(false);        // first load — no toast
 loadAlerts();
 setInterval(loadHealth, 10000);
 setInterval(() => loadLive(true), 5000);   // subsequent loads — toast new
-setInterval(loadAlerts, 15000);
+
 setInterval(loadCameras, 60000);
 loadCameraHealth();
 setInterval(loadCameraHealth, 30000);
