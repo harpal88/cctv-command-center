@@ -14,20 +14,21 @@ import psycopg2.extras
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from stream_gateway import gateway as hls_gateway
 
 load_dotenv()
 
 DB_CONFIG = {
     "host":     os.getenv("DB_HOST", "localhost"),
     "port":     int(os.getenv("DB_PORT", "5432")),
-    "dbname":   os.getenv("DB_NAME", "sentinel"),
+    "dbname":   os.getenv("DB_NAME", "sentinel_registry"),
     "user":     os.getenv("DB_USER", "admin"),
     "password": os.getenv("DB_PASSWORD", ""),
 }
 
 app = Flask(__name__)
 CORS(app)
-
+app.register_blueprint(hls_gateway)
 
 @contextmanager
 def db():
@@ -65,6 +66,8 @@ def index():
             "/api/events?plate=&camera=&limit=",
             "/api/alerts", "/api/watchlist",
             "/api/vehicle/<plate>/history",
+            "/api/vehicle/<plate>/history",
+            "/hls/<cam>/index.m3u8  (live HLS proxy)"
         ],
     })
 
@@ -105,6 +108,10 @@ def cameras():
           status,
           codec,
           resolution,
+          fps,
+          vendor,
+          vms_vendor,
+          camera_type,
           latitude  AS lat,
           longitude AS lon
         FROM cameras

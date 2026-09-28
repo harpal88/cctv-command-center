@@ -483,13 +483,33 @@ td.conf.low { color: var(--amber); }
 .status-pill:before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
 .cam-signal {
-  padding: 16px;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
   background:
     linear-gradient(135deg, var(--blue-bg) 0%, transparent 60%),
     var(--surface-2);
   border-bottom: 1px solid var(--border);
-  text-align: center; position: relative; overflow: hidden;
 }
+.signal-placeholder {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 4px; padding: 16px; text-align: center;
+  transition: opacity 150ms ease;
+}
+.cam-signal-video {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: contain;
+  background: #000;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  pointer-events: none;
+}
+.cam-card.streaming .cam-signal-video { opacity: 1; }
+.cam-card.streaming .signal-placeholder { opacity: 0; }
+.cam-card.streaming .cam-card-head { border-bottom-color: transparent; }
 .cam-signal .signal-icon {
   width: 42px; height: 42px; margin: 0 auto 8px;
   border-radius: 50%; background: var(--blue-bg);
@@ -560,6 +580,222 @@ td.conf.low { color: var(--amber); }
   .kpi-row { grid-template-columns: 1fr 1fr; }
   .page { padding: 16px; }
 }
+
+/* ═══════════════════════════════════════════════
+   LIVE VIEW
+   ═══════════════════════════════════════════════ */
+.live-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1200px) {
+  .live-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .live-grid { grid-template-columns: 1fr; }
+}
+
+.live-slot {
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow-1);
+  min-width: 0;
+}
+.slot-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.slot-head select {
+  flex: 1; min-width: 0;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px; font-weight: 700;
+  color: var(--ink);
+}
+.slot-codec-badge {
+  font-family: ui-monospace, monospace;
+  font-size: 9px; font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 3px 7px;
+  border-radius: 10px;
+  background: var(--green-bg); color: var(--green);
+  border: 1px solid color-mix(in srgb, var(--green) 25%, transparent);
+  text-transform: uppercase;
+}
+.slot-codec-badge.warn {
+  background: var(--amber-bg); color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 25%, transparent);
+}
+.slot-head button {
+  width: 26px; height: 26px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-2); font-size: 13px;
+  transition: background 120ms;
+}
+.slot-head button:hover { background: var(--surface-3); }
+
+.slot-video-wrap {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+}
+.slot-video {
+  width: 100%; height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+}
+.slot-overlay {
+  position: absolute; inset: 0;
+  display: none;
+  place-items: center;
+  background: rgba(0,0,0,0.72);
+  color: #fff; font-size: 11.5px;
+  text-align: center; line-height: 1.5;
+  padding: 14px;
+}
+.slot-overlay.on { display: grid; }
+.slot-overlay strong { display: block; margin-bottom: 6px; font-size: 12.5px; }
+.slot-overlay .btn.sm { margin-top: 10px; }
+
+.slot-anpr {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  max-height: 220px; overflow-y: auto;
+}
+.slot-anpr-head {
+  padding: 8px 12px;
+  font-size: 9.5px; font-weight: 700;
+  color: var(--ink-3); letter-spacing: 1px;
+  text-transform: uppercase;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0;
+}
+.slot-anpr-row {
+  display: grid; grid-template-columns: 52px 1fr 44px;
+  gap: 8px; align-items: center;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+.slot-anpr-row:last-child { border-bottom: 0; }
+.slot-anpr-row .t {
+  font-family: ui-monospace, monospace;
+  color: var(--ink-3); font-size: 10px;
+}
+.slot-anpr-row .p {
+  font-family: ui-monospace, monospace;
+  font-weight: 800; color: var(--amber);
+  letter-spacing: 0.4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.slot-anpr-row .c {
+  font-family: ui-monospace, monospace;
+  font-size: 10px; font-weight: 700;
+  color: var(--green); text-align: right;
+}
+.slot-anpr-row .c.low { color: var(--amber); }
+.slot-anpr-empty {
+  padding: 14px 12px;
+  color: var(--ink-4); font-size: 11px;
+  text-align: center;
+}
+
+/* ═══════════════════════════════════════════════
+   LIVE MODAL (Camera Registry → click to view)
+   ═══════════════════════════════════════════════ */
+.live-modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.72);
+  backdrop-filter: blur(4px);
+  z-index: 8000;
+  display: grid; place-items: center;
+  padding: 24px;
+}
+.live-modal-backdrop[hidden] { display: none; }
+
+.live-modal {
+  width: min(1000px, 100%);
+  max-height: calc(100vh - 48px);
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex; flex-direction: column;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+}
+.live-modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.live-modal-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.live-modal-sub {
+  font-size: 11px; color: var(--ink-3);
+  margin-top: 3px; font-family: ui-monospace, monospace;
+}
+.live-modal-close {
+  width: 32px; height: 32px; border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface); color: var(--ink-2);
+  font-size: 14px; flex-shrink: 0;
+}
+.live-modal-close:hover { background: var(--surface-3); color: var(--ink); }
+
+.live-modal-video-wrap {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  flex-shrink: 0;
+}
+.live-modal-video {
+  width: 100%; height: 100%;
+  object-fit: contain; display: block;
+  background: #000;
+}
+.live-modal-overlay {
+  position: absolute; inset: 0;
+  display: none; place-items: center;
+  background: rgba(0,0,0,0.7); color: #fff;
+  font-size: 12px; text-align: center;
+  padding: 20px; line-height: 1.5;
+}
+.live-modal-overlay.on { display: grid; }
+.live-modal-overlay strong { display: block; margin-bottom: 6px; font-size: 13px; }
+
+.live-modal-anpr {
+  border-top: 1px solid var(--border);
+  overflow-y: auto;
+  max-height: 260px;
+}
+
+/* Make camera cards visibly clickable */
+.cam-card { cursor: pointer; }
+.cam-card:hover .signal-title { color: var(--blue); }
+
+/* HEVC hover — replace the "fade to video" with a warning tile */
+.cam-card.hevc-hover .signal-icon { background: var(--amber-bg); color: var(--amber); }
+.cam-card.hevc-hover .signal-title { color: var(--amber); }
+.cam-card.hevc-hover .cam-signal {
+  background:
+    linear-gradient(135deg, var(--amber-bg) 0%, transparent 60%),
+    var(--surface-2);
+}
+
 </style>
 </head>
 <body>
@@ -601,10 +837,11 @@ td.conf.low { color: var(--amber); }
   <!-- ═══════ TABS ═══════ -->
   <nav class="nav">
     <button class="tab active" data-tab="map">GIS Operations <span class="kbd">1</span></button>
-    <button class="tab" data-tab="events">Detection Events <span class="kbd">2</span></button>
-    <button class="tab" data-tab="alerts">Alerts <span class="count" id="alert-count">—</span> <span class="kbd">3</span></button>
-    <button class="tab" data-tab="cameras">Camera Registry <span class="kbd">4</span></button>
-    <button class="tab" data-tab="watchlist">Watchlist <span class="kbd">5</span></button>
+    <button class="tab" data-tab="live">Live View <span class="count" id="live-count">—</span> <span class="kbd">2</span></button>
+    <button class="tab" data-tab="events">Detection Events <span class="kbd">3</span></button>
+    <button class="tab" data-tab="alerts">Alerts <span class="count" id="alert-count">—</span> <span class="kbd">4</span></button>
+    <button class="tab" data-tab="cameras">Camera Registry <span class="kbd">5</span></button>
+    <button class="tab" data-tab="watchlist">Watchlist <span class="kbd">6</span></button>
   </nav>
 
   <!-- ═══════ MAIN ═══════ -->
@@ -701,8 +938,25 @@ td.conf.low { color: var(--amber); }
       </aside>
 
     </section>
-
+        <!-- ─── LIVE VIEW ─── -->
+    <section class="view" id="view-live">
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h1>Live View</h1>
+            <p>Three-slot live HLS viewer with per-camera ANPR. Streams are proxied
+               through the local API — the browser never talks to the CDN directly.
+               HEVC cameras may not play in all browsers; the badge will warn you.</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn ghost" id="live-reload">Reload players</button>
+          </div>
+        </div>
+        <div class="live-grid" id="live-grid"></div>
+      </div>
+    </section>
     <!-- ─── EVENTS VIEW ─── -->
+     
     <section class="view" id="view-events">
       <div class="page">
         <div class="page-head">
@@ -843,9 +1097,31 @@ td.conf.low { color: var(--amber); }
   </main>
 </div>
 
+<div class="live-modal-backdrop" id="live-modal" hidden>
+  <div class="live-modal" role="dialog" aria-modal="true">
+    <div class="live-modal-head">
+      <div>
+        <div class="live-modal-title" id="live-modal-title">Camera</div>
+        <div class="live-modal-sub" id="live-modal-sub">—</div>
+      </div>
+      <button class="live-modal-close" id="live-modal-close" title="Close (Esc)">✕</button>
+    </div>
+    <div class="live-modal-video-wrap">
+      <video class="live-modal-video" id="live-modal-video" muted autoplay playsinline controls></video>
+      <div class="live-modal-overlay" id="live-modal-overlay"></div>
+    </div>
+    <div class="live-modal-anpr">
+      <div class="slot-anpr-head">Recent detections</div>
+      <div class="slot-anpr-body" id="live-modal-anpr">
+        <div class="slot-anpr-empty">Waiting…</div>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="toast-stack" id="toast-stack"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    CONFIG
@@ -904,14 +1180,20 @@ applyTheme(document.documentElement.getAttribute("data-theme") || "light");
    TABS
    ═══════════════════════════════════════════════════════════ */
 function setTab(name) {
+
+  if (name !== "cameras") { closeLiveModal(); stopHoverStream(); }
+
   document.querySelectorAll(".tab").forEach(b =>
     b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".view").forEach(v =>
     v.classList.toggle("active", v.id === "view-" + name));
-  if (name === "map") setTimeout(() => map.invalidateSize(), 100);
-  if (name === "events") loadEvents();
-  if (name === "alerts") loadAlerts();
-  if (name === "cameras") loadCameras();
+
+  if (name === "map")       setTimeout(() => map.invalidateSize(), 100);
+  if (name === "live")      initLiveView();
+  if (name !== "live")      stopLiveView();
+  if (name === "events")    loadEvents();
+  if (name === "alerts")    loadAlerts();
+  if (name === "cameras")   loadCameras();
   if (name === "watchlist") loadWatchlist();
 }
 document.querySelectorAll(".tab").forEach(b =>
@@ -925,8 +1207,8 @@ document.addEventListener("keydown", e => {
     if (e.key === "Escape") e.target.blur();
     return;
   }
-  const map = { "1":"map", "2":"events", "3":"alerts", "4":"cameras", "5":"watchlist" };
-  if (map[e.key]) { setTab(map[e.key]); e.preventDefault(); }
+  const map = { "1":"map", "2":"live", "3":"events", "4":"alerts", "5":"cameras", "6":"watchlist" };
+    if (map[e.key]) { setTab(map[e.key]); e.preventDefault(); }
   if (e.key === "/") { setTab("map"); setTimeout(() => $("search-plate").focus(), 80); e.preventDefault(); }
   if (e.key === "t" || e.key === "T") { $("theme-toggle").click(); }
 });
@@ -1069,7 +1351,7 @@ function renderCameras() {
 
   $("cam-grid").innerHTML = rows.map(c => {
     const online = String(c.status).toUpperCase() === "ONLINE";
-    return `<article class="cam-card">
+    return `<article class="cam-card" data-camera-id="${esc(c.camera_id)}" title="Click to view live stream">
       <div class="cam-card-head">
         <div>
           <div class="cam-name">${esc(c.display_name || "Camera")}</div>
@@ -1078,9 +1360,12 @@ function renderCameras() {
         <span class="status-pill ${online ? "online" : "offline"}">${esc(c.status || "Unknown")}</span>
       </div>
       <div class="cam-signal">
-        <div class="signal-icon">◉</div>
-        <div class="signal-title">Stream Not Enabled</div>
-        <div class="signal-sub">Registry metadata view · HLS integration pending</div>
+        <div class="signal-placeholder">
+          <div class="signal-icon">◉</div>
+          <div class="signal-title">Hover or click to view live</div>
+          <div class="signal-sub">HLS playback via local proxy · ANPR shown live</div>
+        </div>
+        <video class="cam-signal-video" muted autoplay playsinline></video>
       </div>
       <div class="cam-meta">
         <div class="cam-meta-item"><div class="label">Codec</div><div class="value">${esc(c.codec || "Not reported")}</div></div>
@@ -1441,6 +1726,477 @@ function toast(title, body = "", kind = "ok") {
     setTimeout(() => el.remove(), 220);
   }, 5000);
 }
+
+/* ═══════════════════════════════════════════════════════════
+   LIVE VIEW — 3-slot HLS + per-camera ANPR
+   ═══════════════════════════════════════════════════════════ */
+const LIVE_SLOTS = 3;
+const LIVE_DEFAULT = ["cam01", "cam02", "cam04"];
+const LIVE_POLL_MS = 4000;
+
+const liveState = {
+  players: new Array(LIVE_SLOTS).fill(null),
+  timers:  new Array(LIVE_SLOTS).fill(null),
+  cams:    [],
+};
+
+function hevcWarning(cam) {
+  const c = liveState.cams.find(x => x.camera_id === cam);
+  if (!c) return "";
+  return /hevc|h265/i.test(c.codec || "") ? "HEVC — may not play here" : "";
+}
+
+function renderLiveSlots() {
+  const grid = $("live-grid");
+  grid.innerHTML = "";
+  for (let i = 0; i < LIVE_SLOTS; i++) {
+    const slot = document.createElement("div");
+    slot.className = "live-slot";
+    slot.dataset.slot = i;
+    slot.innerHTML = `
+      <div class="slot-head">
+        <select class="slot-cam-select" data-slot="${i}"></select>
+        <span class="slot-codec-badge"></span>
+        <button class="slot-retry" data-slot="${i}" title="Reload this player">↻</button>
+      </div>
+      <div class="slot-video-wrap">
+        <video class="slot-video" muted autoplay playsinline></video>
+        <div class="slot-overlay"></div>
+      </div>
+      <div class="slot-anpr">
+        <div class="slot-anpr-head">Recent detections</div>
+        <div class="slot-anpr-body">
+          <div class="slot-anpr-empty">Waiting…</div>
+        </div>
+      </div>`;
+    grid.appendChild(slot);
+  }
+
+  // Populate each select with all cameras
+  const opts = liveState.cams
+    .filter(c => String(c.status).toUpperCase() === "ONLINE")
+    .map(c => {
+      const hevc = /hevc|h265/i.test(c.codec || "");
+      const label = `${c.camera_id} · ${c.display_name || "Camera"}${hevc ? " (HEVC)" : ""}`;
+      return `<option value="${esc(c.camera_id)}">${esc(label)}</option>`;
+    })
+    .join("");
+
+  grid.querySelectorAll(".slot-cam-select").forEach((sel, i) => {
+    sel.innerHTML = opts;
+    const want = LIVE_DEFAULT[i];
+    if ([...sel.options].some(o => o.value === want)) sel.value = want;
+  });
+}
+
+async function startLiveSlot(i) {
+  const slot = document.querySelector(`.live-slot[data-slot="${i}"]`);
+  if (!slot) return;
+  const sel   = slot.querySelector(".slot-cam-select");
+  const badge = slot.querySelector(".slot-codec-badge");
+  const video = slot.querySelector(".slot-video");
+  const ovl   = slot.querySelector(".slot-overlay");
+  const cam   = sel.value;
+
+  // Stop existing
+  if (liveState.players[i]) {
+    try { liveState.players[i].destroy(); } catch (_) {}
+    liveState.players[i] = null;
+  }
+  ovl.classList.remove("on");
+  ovl.innerHTML = "";
+
+  if (!cam) return;
+
+  // Badge
+  const warn = hevcWarning(cam);
+  badge.textContent = warn ? "HEVC" : "H.264";
+  badge.classList.toggle("warn", !!warn);
+
+  const url = `${API}/hls/${encodeURIComponent(cam)}/index.m3u8`;
+
+  if (!window.Hls || !window.Hls.isSupported()) {
+    // Fallback: native HLS (Safari)
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = url;
+      video.play().catch(() => {});
+    } else {
+      ovl.innerHTML = "<div><strong>Browser unsupported</strong>This browser cannot play HLS.</div>";
+      ovl.classList.add("on");
+    }
+    return;
+  }
+
+  const hls = new window.Hls({
+    lowLatencyMode: false,
+    enableWorker: true,
+    backBufferLength: 30,
+    maxBufferLength: 20,
+  });
+  liveState.players[i] = hls;
+
+  hls.on(window.Hls.Events.ERROR, (_, data) => {
+    if (!data.fatal) return;
+    const msg = (data.details || data.type || "error").toString();
+    if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+      try { hls.recoverMediaError(); return; } catch (_) {}
+    }
+    ovl.innerHTML =
+      `<div><strong>Stream failed</strong>${esc(msg)}<br>` +
+      `<button class="btn sm slot-retry-inline" data-slot="${i}">Retry</button></div>`;
+    ovl.classList.add("on");
+  });
+
+  hls.loadSource(url);
+  hls.attachMedia(video);
+  hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+    video.play().catch(() => {});
+  });
+
+  // Loop playback when playlist ends
+  video.addEventListener("ended", () => {
+    try { video.currentTime = 0; video.play(); } catch (_) {}
+  });
+}
+
+async function loadLiveAnpr(i) {
+  const slot = document.querySelector(`.live-slot[data-slot="${i}"]`);
+  if (!slot) return;
+  const cam   = slot.querySelector(".slot-cam-select").value;
+  const body  = slot.querySelector(".slot-anpr-body");
+  if (!cam) { body.innerHTML = `<div class="slot-anpr-empty">No camera selected</div>`; return; }
+
+  try {
+    const rows = arr(await api(`/api/events?camera=${encodeURIComponent(cam)}&limit=8`));
+    if (!rows.length) {
+      body.innerHTML = `<div class="slot-anpr-empty">No detections yet for ${esc(cam)}</div>`;
+      return;
+    }
+    body.innerHTML = rows.map(e => {
+      const conf = typeof e.confidence === "number" ? e.confidence : null;
+      const low  = conf !== null && conf < 0.9;
+      return `<div class="slot-anpr-row">
+        <span class="t">${fmtTime(e.received_at)}</span>
+        <span class="p">${esc(e.plate_number || "—")}</span>
+        <span class="c ${low ? "low" : ""}">${confFmt(e.confidence)}</span>
+      </div>`;
+    }).join("");
+  } catch (e) {
+    body.innerHTML = `<div class="slot-anpr-empty">ANPR unavailable</div>`;
+  }
+}
+
+async function initLiveView() {
+  if (!liveState.cams.length) {
+    try { liveState.cams = arr(await api("/api/cameras")); }
+    catch (_) { liveState.cams = []; }
+  }
+  renderLiveSlots();
+
+  // Wire events
+  document.querySelectorAll("#live-grid .slot-cam-select").forEach(sel => {
+    sel.addEventListener("change", () => {
+      const i = Number(sel.dataset.slot);
+      startLiveSlot(i);
+      loadLiveAnpr(i);
+    });
+  });
+  document.querySelectorAll("#live-grid .slot-retry").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const i = Number(btn.dataset.slot);
+      startLiveSlot(i);
+    });
+  });
+  document.querySelectorAll("#live-grid").forEach(g => {
+    g.addEventListener("click", ev => {
+      const t = ev.target.closest(".slot-retry-inline");
+      if (t) startLiveSlot(Number(t.dataset.slot));
+    });
+  });
+
+  // Start players + ANPR polling
+  for (let i = 0; i < LIVE_SLOTS; i++) {
+    startLiveSlot(i);
+    loadLiveAnpr(i);
+    if (liveState.timers[i]) clearInterval(liveState.timers[i]);
+    liveState.timers[i] = setInterval(() => loadLiveAnpr(i), LIVE_POLL_MS);
+  }
+
+  const online = liveState.cams.filter(c => String(c.status).toUpperCase() === "ONLINE").length;
+  const el = $("live-count");
+  if (el) el.textContent = online;
+}
+
+function stopLiveView() {
+  for (let i = 0; i < LIVE_SLOTS; i++) {
+    if (liveState.timers[i]) { clearInterval(liveState.timers[i]); liveState.timers[i] = null; }
+    if (liveState.players[i]) {
+      try { liveState.players[i].destroy(); } catch (_) {}
+      liveState.players[i] = null;
+    }
+  }
+}
+
+$("live-reload")?.addEventListener("click", initLiveView);
+
+/* ═══════════════════════════════════════════════════════════
+   CODEC CAPABILITY — detected once at page load
+   ═══════════════════════════════════════════════════════════ */
+const CAN_PLAY_HEVC = (() => {
+  try {
+    const v = document.createElement("video");
+    return !!(v.canPlayType('video/mp4; codecs="hvc1"') ||
+              v.canPlayType('video/mp4; codecs="hev1"'));
+  } catch (_) { return false; }
+})();
+
+function isHevcCamera(cameraId) {
+  const pool = (typeof liveState !== "undefined" && liveState.cams.length)
+    ? liveState.cams : (typeof allCams !== "undefined" ? allCams : []);
+  const c = pool.find(x => x.camera_id === cameraId);
+  return c ? /hevc|h265/i.test(c.codec || "") : false;
+}
+
+function hevcBlocked(cameraId) {
+  return isHevcCamera(cameraId) && !CAN_PLAY_HEVC;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   INLINE HOVER — streams into the card's own .cam-signal area
+   600 ms dwell before starting · one stream at a time · torn down on leave
+   ═══════════════════════════════════════════════════════════ */
+const HOVER_DWELL_MS = 600;
+
+let hoverTimer = null;
+let hoverHls   = null;
+let hoverCamId = null;
+let hoverCardEl = null;
+
+function stopHoverStream() {
+  if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+  if (hoverHls)   { try { hoverHls.destroy(); } catch (_) {} hoverHls = null; }
+
+  if (hoverCardEl) {
+    const v = hoverCardEl.querySelector(".cam-signal-video");
+    if (v) {
+      try { v.pause(); } catch (_) {}
+      v.removeAttribute("src");
+      try { v.load(); } catch (_) {}
+    }
+    hoverCardEl.classList.remove("streaming", "hevc-hover");
+
+    // Restore original placeholder text if we overwrote it
+    const ph = hoverCardEl.querySelector(".signal-placeholder");
+    if (ph && ph.dataset.original) {
+      ph.innerHTML = ph.dataset.original;
+      delete ph.dataset.original;
+    }
+  }
+
+  hoverCamId = null;
+  hoverCardEl = null;
+}
+
+function startHoverStream(card) {
+  const cameraId = card.dataset.cameraId;
+  if (!cameraId) return;
+  if (hoverCamId === cameraId) return;
+
+  stopHoverStream();
+  hoverCamId = cameraId;
+  hoverCardEl = card;
+
+  const video = card.querySelector(".cam-signal-video");
+  if (!video) return;
+
+  // HEVC on a browser that can't decode it — show info tile, don't touch HLS
+  if (hevcBlocked(cameraId)) {
+    const ph = card.querySelector(".signal-placeholder");
+    if (ph) {
+      if (!ph.dataset.original) ph.dataset.original = ph.innerHTML;
+      ph.innerHTML = `
+        <div class="signal-icon">⚠</div>
+        <div class="signal-title">HEVC camera</div>
+        <div class="signal-sub">This browser can't decode H.265.<br>
+          Try Safari, or open the modal for details.</div>`;
+    }
+    card.classList.add("hevc-hover");
+    return;
+  }
+
+  card.classList.add("streaming");
+  // HEVC guard — show info, skip HLS entirely
+  if (hevcBlocked(cameraId)) {
+    video.removeAttribute("src");
+    try { video.load(); } catch (_) {}
+    ovl.innerHTML = `
+      <div>
+        <strong>HEVC camera — unsupported in this browser</strong>
+        This camera streams H.265 (HEVC), which Chrome and Firefox cannot decode.<br>
+        Switch to Safari to view it live, or use a camera labelled H.264.
+      </div>`;
+    ovl.classList.add("on");
+    loadModalAnpr(cameraId);
+    if (modalTimer) clearInterval(modalTimer);
+    modalTimer = setInterval(() => loadModalAnpr(cameraId), 4000);
+    return;
+  }
+
+  const url = `${API}/hls/${encodeURIComponent(cameraId)}/index.m3u8`;
+
+  if (window.Hls && window.Hls.isSupported()) {
+    hoverHls = new window.Hls({
+      lowLatencyMode: false,
+      maxBufferLength: 8,
+      backBufferLength: 10,
+    });
+    hoverHls.on(window.Hls.Events.ERROR, (_, data) => {
+      if (data.fatal) stopHoverStream();
+    });
+    hoverHls.loadSource(url);
+    hoverHls.attachMedia(video);
+    hoverHls.on(window.Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+  } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    video.src = url;
+    video.play().catch(() => {});
+  } else {
+    stopHoverStream();
+  }
+}
+
+document.addEventListener("mouseover", ev => {
+  const card = ev.target.closest(".cam-card");
+  if (!card) return;
+  if (hoverTimer) clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => startHoverStream(card), HOVER_DWELL_MS);
+});
+
+document.addEventListener("mouseout", ev => {
+  const card = ev.target.closest(".cam-card");
+  if (!card) return;
+  const to = ev.relatedTarget;
+  if (to && card.contains(to)) return;   // moving inside the same card
+  stopHoverStream();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopHoverStream();
+});
+/* ═══════════════════════════════════════════════════════════
+   LIVE MODAL — Camera Registry → click card → HLS + ANPR
+   ═══════════════════════════════════════════════════════════ */
+let modalHls = null;
+let modalTimer = null;
+let modalCamId = null;
+
+async function openLiveModal(cameraId) {
+  const modal = $("live-modal");
+  if (!modal) return;
+  modalCamId = cameraId;
+
+  // Header — try Live View cache first, fall back to Camera Registry cache
+  const pool = liveState.cams.length ? liveState.cams : allCams;
+  const cam = pool.find(c => c.camera_id === cameraId);
+  $("live-modal-title").textContent = cam ? (cam.display_name || cameraId) : cameraId;
+  $("live-modal-sub").textContent = cam
+    ? `${cameraId} · ${cam.district || "—"} · ${cam.codec || "—"} · ${cam.resolution || "—"}`
+    : cameraId;
+
+  const video = $("live-modal-video");
+  const ovl   = $("live-modal-overlay");
+  ovl.classList.remove("on");
+  ovl.innerHTML = "";
+
+  modal.hidden = false;
+  stopHoverStream();   // hide the card's hover stream when the modal takes over
+  const url = `${API}/hls/${encodeURIComponent(cameraId)}/index.m3u8`;
+
+  if (window.Hls && window.Hls.isSupported()) {
+    if (modalHls) { try { modalHls.destroy(); } catch (_) {} modalHls = null; }
+    modalHls = new window.Hls({ lowLatencyMode: false, backBufferLength: 30 });
+    modalHls.on(window.Hls.Events.ERROR, (_, data) => {
+      if (!data.fatal) return;
+      if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+        try { modalHls.recoverMediaError(); return; } catch (_) {}
+      }
+      ovl.innerHTML = `<div><strong>Stream failed</strong>${esc(data.details || data.type || "error")}</div>`;
+      ovl.classList.add("on");
+    });
+    modalHls.loadSource(url);
+    modalHls.attachMedia(video);
+    modalHls.on(window.Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+  } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    video.src = url;
+    video.play().catch(() => {});
+  } else {
+    ovl.innerHTML = "<div><strong>Browser unsupported</strong>HLS not playable here.</div>";
+    ovl.classList.add("on");
+  }
+
+  loadModalAnpr(cameraId);
+  if (modalTimer) clearInterval(modalTimer);
+  modalTimer = setInterval(() => loadModalAnpr(cameraId), 4000);
+}
+
+async function loadModalAnpr(cameraId) {
+  if (modalCamId !== cameraId) return;
+  const body = $("live-modal-anpr");
+  if (!body) return;
+  try {
+    const rows = arr(await api(`/api/events?camera=${encodeURIComponent(cameraId)}&limit=10`));
+    if (!rows.length) {
+      body.innerHTML = `<div class="slot-anpr-empty">No detections yet for ${esc(cameraId)}</div>`;
+      return;
+    }
+    body.innerHTML = rows.map(e => {
+      const conf = typeof e.confidence === "number" ? e.confidence : null;
+      const low  = conf !== null && conf < 0.9;
+      return `<div class="slot-anpr-row">
+        <span class="t">${fmtTime(e.received_at)}</span>
+        <span class="p">${esc(e.plate_number || "—")}</span>
+        <span class="c ${low ? "low" : ""}">${confFmt(e.confidence)}</span>
+      </div>`;
+    }).join("");
+  } catch (_) {
+    body.innerHTML = `<div class="slot-anpr-empty">ANPR unavailable</div>`;
+  }
+}
+
+function closeLiveModal() {
+  const modal = $("live-modal");
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  modalCamId = null;
+  if (modalHls) { try { modalHls.destroy(); } catch (_) {} modalHls = null; }
+  if (modalTimer) { clearInterval(modalTimer); modalTimer = null; }
+  const video = $("live-modal-video");
+  if (video) {
+    try { video.pause(); } catch (_) {}
+    video.removeAttribute("src");
+    try { video.load(); } catch (_) {}
+  }
+}
+
+// Wire modal controls
+$("live-modal-close")?.addEventListener("click", closeLiveModal);
+$("live-modal")?.addEventListener("click", ev => {
+  if (ev.target.id === "live-modal") closeLiveModal();   // click backdrop
+});
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" && $("live-modal") && !$("live-modal").hidden) {
+    closeLiveModal();
+  }
+});
+
+// Delegate: any click on a camera card opens the modal
+document.addEventListener("click", ev => {
+  const card = ev.target.closest(".cam-card");
+  if (!card) return;
+  const camId = card.dataset.cameraId;
+  if (camId) openLiveModal(camId);
+});
+
+
 
 /* ═══════════════════════════════════════════════════════════
    BOOT
