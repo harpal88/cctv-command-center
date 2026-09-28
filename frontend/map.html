@@ -2025,22 +2025,7 @@ function startHoverStream(card) {
   }
 
   card.classList.add("streaming");
-  // HEVC guard — show info, skip HLS entirely
-  if (hevcBlocked(cameraId)) {
-    video.removeAttribute("src");
-    try { video.load(); } catch (_) {}
-    ovl.innerHTML = `
-      <div>
-        <strong>HEVC camera — unsupported in this browser</strong>
-        This camera streams H.265 (HEVC), which Chrome and Firefox cannot decode.<br>
-        Switch to Safari to view it live, or use a camera labelled H.264.
-      </div>`;
-    ovl.classList.add("on");
-    loadModalAnpr(cameraId);
-    if (modalTimer) clearInterval(modalTimer);
-    modalTimer = setInterval(() => loadModalAnpr(cameraId), 4000);
-    return;
-  }
+
 
   const url = `${API}/hls/${encodeURIComponent(cameraId)}/index.m3u8`;
 

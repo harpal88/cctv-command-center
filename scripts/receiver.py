@@ -14,7 +14,8 @@ POST /event
 Header:  X-Auth-Key: <RECEIVER_KEY>
 Body:    JSON (see README / example below)
 """
-
+import threading 
+import time
 import base64
 import json
 import logging
@@ -340,9 +341,92 @@ def receive_event():
     finally:
         conn.close()
 
+# ---------------- cross-camera matcher ----------------
+
+MATCH_WINDOW_SEC  = int(os.environ.get("MATCH_WINDOW_SEC", "1800"))   # 30 min
+MATCH_POLL_SEC    = int(os.environ.get("MATCH_POLL_SEC", "15"))
+MATCH_COOLDOWN_SEC = int(os.environ.get("MATCH_COOLDOWN_SEC", "600")) # 10 min
+
+
+def _cross_camera_match_loop():
+    """Every MATCH_POLL_SEC, find plates seen on >=2 distinct cameras in the
+    last MATCH_WINDOW_SEC and persist new (plate, camera-set) combos.
+    Deduped by cooldown so the same pair isn't re-emitted every 15 s."""
+    log.info("[MATCHER] started window=%ss poll=%ss cooldown=%ss",
+             MATCH_WINDOW_SEC, MATCH_POLL_SEC, MATCH_COOLDOWN_SEC)
+    while True:
+        time.sleep(MATCH_POLL_SEC)
+        try:
+            conn = psycopg2.connect(**DB)
+            try:
+                with conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            WITH recent AS (
+                                SELECT event_id, camera_id,
+                                       normalized_plate, received_at
+                                FROM events
+                                WHERE received_at >
+                                      now() - (%s || ' seconds')::interval
+                                  AND event_stage = 'FINAL'
+                                  AND normalized_plate IS NOT NULL
+                                  AND normalized_plate <> ''
+                            ),
+                            grouped AS (
+                                SELECT normalized_plate,
+                                       array_agg(DISTINCT camera_id)
+                                           AS cameras,
+                                       array_agg(event_id ORDER BY received_at)
+                                           AS event_ids,
+                                       COUNT(*)              AS n,
+                                       MIN(received_at)      AS first_seen,
+                                       MAX(received_at)      AS last_seen
+                                FROM recent
+                                GROUP BY normalized_plate
+                                HAVING COUNT(DISTINCT camera_id) >= 2
+                            )
+                            INSERT INTO cross_camera_matches
+                              (normalized_plate, cameras, sighting_count,
+                               first_seen, last_seen, window_sec, event_ids)
+                            SELECT g.normalized_plate, g.cameras, g.n,
+                                   g.first_seen, g.last_seen, %s, g.event_ids
+                            FROM grouped g
+                            WHERE NOT EXISTS (
+                                SELECT 1 FROM cross_camera_matches x
+                                WHERE x.normalized_plate = g.normalized_plate
+                                  AND x.created_at >
+                                      now() - (%s || ' seconds')::interval
+                            )
+                            RETURNING match_id, normalized_plate,
+                                      cameras, sighting_count
+                            """,
+                            (MATCH_WINDOW_SEC, MATCH_WINDOW_SEC,
+                             MATCH_COOLDOWN_SEC),
+                        )
+                        for row in cur.fetchall():
+                            log.warning(
+                                "[CROSS-CAM] plate=%s cameras=%s "
+                                "sightings=%d match_id=%d",
+                                row[1], ",".join(row[2]), row[3], row[0],
+                            )
+            finally:
+                conn.close()
+        except Exception:
+            log.exception("cross-camera matcher loop failed")
+
+
+def start_cross_camera_matcher():
+    t = threading.Thread(target=_cross_camera_match_loop, daemon=True)
+    t.start()
+    return t
+
 
 if __name__ == "__main__":
     log.info("Sentinel receiver starting on :5000")
     log.info("DB: %s@%s:%s/%s", DB["user"], DB["host"], DB["port"], DB["dbname"])
     log.info("Plate images: %s", PLATE_IMAGE_DIR.resolve())
+
+    start_cross_camera_matcher()      # ← ADD THIS
+
     app.run(host="0.0.0.0", port=5000)

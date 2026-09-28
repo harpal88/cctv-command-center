@@ -17,6 +17,7 @@ import os
 import re
 import sys
 from pathlib import Path
+import time
 
 import psycopg2
 from psycopg2.extras import Json
@@ -36,8 +37,10 @@ DB = dict(
     password=os.environ["DB_PASSWORD"],
 )
 
-EMAIL = os.environ["SENTINEL_EMAIL"].strip()
-PASSWORD = os.environ["SENTINEL_PASSWORD"].strip()
+EMAIL = os.environ.get("SENTINEL_EMAIL", "").strip()
+PASSWORD = os.environ.get("SENTINEL_PASSWORD", "").strip()
+if not EMAIL or not PASSWORD:
+    sys.exit("SENTINEL_EMAIL / SENTINEL_PASSWORD not set")
 EMAIL_ENC = EMAIL.replace("@", "%40")
 RTSP_TMPL = f"rtsp://{EMAIL_ENC}:{PASSWORD}@103.250.160.189:8554/stream/{{cam}}"
 HLS_TMPL = "https://cctv.corp8.cloud/{cam}/index.m3u8"
@@ -148,6 +151,8 @@ def fetch_catalogue_if_needed():
     r = s.get("https://cctv.corp8.cloud/cameras.json", timeout=20)
     r.raise_for_status()
     data = r.json()
+    if not isinstance(data, list) or len(data) < 30:
+        sys.exit(f"catalogue fetch returned {len(data) if isinstance(data, list) else 'non-list'} entries — refusing to overwrite")
     CATALOGUE.write_text(json.dumps(data, indent=2))
     return data
 
@@ -225,7 +230,11 @@ def upsert_streams(cur, cid, online):
 
 
 # ---------- main ----------
-
+probe_age_days = (time.time() - PROBE.stat().st_mtime) / 86400
+if probe_age_days > 7:
+    print(f"  [WARN] probe_cameras.json is {probe_age_days:.1f} days old — "
+          f"run probe_cameras.py to refresh")
+    
 def main():
     catalogue = fetch_catalogue_if_needed()
     probe = load_json(PROBE)
@@ -246,17 +255,7 @@ def main():
                          lat=lat, lon=lon, status=status,
                          codec=p.get("codec"), resolution=p.get("resolution")))
 
-    conn = psycopg2.connect(**DB)
-    n_cam = n_str = 0
-    with conn, conn.cursor() as cur:
-        cur.execute("INSERT INTO departments (name) VALUES ('Sentinel Grid') "
-                    "ON CONFLICT (name) DO NOTHING")
-        for r in rows:
-            n_cam += upsert_camera(cur, r["cid"], r["name"], r["district"],
-                                   r["lat"], r["lon"], r["status"],
-                                   r["codec"], r["resolution"])
-            n_str += upsert_streams(cur, r["cid"], r["status"] == "ONLINE")
-    conn.close()
+
 
     # authoritative counts, straight from the DB
     conn = psycopg2.connect(**DB)
