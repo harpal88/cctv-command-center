@@ -1,7 +1,7 @@
 """
 Read API for the CCTV Command Center.
 Run:  python scripts/api.py
-Test: curl localhost:5001/api/health
+Test: curl localhost:5001/api/camera_health
 """
 
 from __future__ import annotations
@@ -51,8 +51,12 @@ def query_one(sql, params=None):
     return rows[0] if rows else None
 
 
+from werkzeug.exceptions import HTTPException
+
 @app.errorhandler(Exception)
 def _on_error(e):
+    if isinstance(e, HTTPException):
+        return jsonify({"error": e.description, "type": e.name}), e.code
     return jsonify({"error": str(e), "type": type(e).__name__}), 500
 
 
@@ -61,41 +65,26 @@ def index():
     return jsonify({
         "service": "cctv-command-center-api",
         "endpoints": [
-            "/api/health", "/api/stats",
+            "/api/camera_health", "/api/stats",
             "/api/cameras", "/api/cameras/<camera_id>",
             "/api/events?plate=&camera=&limit=",
             "/api/alerts", "/api/watchlist",
-            "/api/vehicle/<plate>/history",
             "/api/vehicle/<plate>/history",
             "/hls/<cam>/index.m3u8  (live HLS proxy)"
         ],
     })
 
 
-@app.get("/api/health")
-def health():
-    row = query_one("SELECT now() AS server_time, version() AS pg_version")
-    counts = query_one("""
-        SELECT
-          (SELECT COUNT(*) FROM cameras)                        AS cameras,
-          (SELECT COUNT(*) FROM cameras WHERE status='ONLINE')  AS cameras_online,
-          (SELECT COUNT(*) FROM events)                         AS events,
-          (SELECT COUNT(*) FROM alerts)                         AS alerts,
-          (SELECT COUNT(*) FROM watchlist WHERE active)         AS watchlist_active
-    """)
-    return jsonify({"ok": True, **row, **counts})
-
-
 @app.get("/api/stats")
 def stats():
-    online = query_one("SELECT COUNT(*) AS c FROM cameras WHERE status='ONLINE'")["c"]
-    total  = query_one("SELECT COUNT(*) AS c FROM cameras")["c"]
-    new_alerts = query_one("SELECT COUNT(*) AS c FROM alerts WHERE status='NEW'")["c"]
-    return jsonify({
-        "cameras_online": online,
-        "cameras_total": total,
-        "alerts_new": new_alerts,
-    })
+    row = query_one("""
+        SELECT
+          (SELECT COUNT(*) FROM cameras WHERE status='ONLINE') AS cameras_online,
+          (SELECT COUNT(*) FROM cameras)                       AS cameras_total,
+          (SELECT COUNT(*) FROM alerts  WHERE status='NEW')    AS alerts_new,
+          (SELECT COUNT(*) FROM events)                        AS events
+    """)
+    return jsonify(row)
 
 
 @app.get("/api/cameras")
@@ -365,7 +354,92 @@ def update_alert_status(alert_id):
 
     return jsonify(dict(row))
 
+@app.route("/api/camera_health", methods=["GET"])
+def get_health_all():
+    conn = psycopg2.connect(**DB_CONFIG)
 
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                WITH latest AS (
+                  SELECT DISTINCT ON (camera_id)
+                    camera_id, checked_at, status, fps,
+                    latency_ms, packet_loss, last_frame_at,
+                    error_count, notes
+                  FROM camera_health
+                  ORDER BY camera_id, checked_at DESC
+                )
+                SELECT
+                  c.camera_id,
+                  l.status, l.fps, l.latency_ms, l.packet_loss,
+                  l.last_frame_at, l.error_count, l.notes, l.checked_at,
+                  (SELECT AVG(fps) FROM camera_health h
+                   WHERE h.camera_id = c.camera_id
+                     AND h.checked_at > now() - interval '1 hour') AS avg_fps_1h,
+                  (SELECT COUNT(*) FROM camera_health h
+                   WHERE h.camera_id = c.camera_id
+                     AND h.checked_at > now() - interval '24 hours'
+                     AND h.status = 'OFFLINE') AS offline_count_24h
+                FROM cameras c
+                LEFT JOIN latest l ON l.camera_id = c.camera_id
+                ORDER BY c.camera_id
+                """
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    cameras = []
+    for r in rows:
+        cameras.append({
+            "camera_id": r[0],
+            "status": r[1] or "UNKNOWN",
+            "fps": float(r[2]) if r[2] is not None else None,
+            "latency_ms": r[3],
+            "packet_loss": float(r[4]) if r[4] is not None else None,
+            "last_frame_at": r[5].isoformat() if r[5] else None,
+            "error_count": r[6],
+            "notes": r[7],
+            "checked_at": r[8].isoformat() if r[8] else None,
+            "avg_fps_1h": float(r[9]) if r[9] is not None else None,
+            "offline_count_24h": r[10] or 0,
+        })
+
+    summary = {
+        "total":    len(cameras),
+        "online":   sum(1 for x in cameras if x["status"] == "ONLINE"),
+        "degraded": sum(1 for x in cameras if x["status"] == "DEGRADED"),
+        "offline":  sum(1 for x in cameras if x["status"] in ("OFFLINE", "UNKNOWN")),
+        "unknown":  sum(1 for x in cameras if x["status"] == "UNKNOWN"),
+    }
+    return jsonify(summary=summary, cameras=cameras)
+
+
+@app.route("/api/camera_health/<camera_id>", methods=["GET"])
+def get_health_one(camera_id):
+    minutes = int(request.args.get("minutes", "60"))
+    minutes = max(5, min(minutes, 7 * 24 * 60))
+
+    conn = psycopg2.connect(**DB_CONFIG)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT checked_at, status, fps, latency_ms,
+                       packet_loss, error_count
+                FROM camera_health
+                WHERE camera_id = %s
+                  AND checked_at > now() - (%s || ' minutes')::interval
+                ORDER BY checked_at ASC
+                """,
+                (camera_id, minutes),
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    return jsonify(summary=summary, cameras=cameras)
 if __name__ == "__main__":
     print("Read API on http://0.0.0.0:5001")
     app.run(host="0.0.0.0", port=5001, debug=False)

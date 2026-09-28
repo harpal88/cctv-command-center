@@ -842,6 +842,7 @@ td.conf.low { color: var(--amber); }
     <button class="tab" data-tab="alerts">Alerts <span class="count" id="alert-count">—</span> <span class="kbd">4</span></button>
     <button class="tab" data-tab="cameras">Camera Registry <span class="kbd">5</span></button>
     <button class="tab" data-tab="watchlist">Watchlist <span class="kbd">6</span></button>
+    <button class="tab" data-tab="health">Health <span class="badge" id="health-badge">–</span> <span class="kbd">7</span></button>
   </nav>
 
   <!-- ═══════ MAIN ═══════ -->
@@ -1093,7 +1094,35 @@ td.conf.low { color: var(--amber); }
         </div>
       </div>
     </section>
-
+<!-- ─── HEALTH VIEW ─── -->
+<section class="view" id="view-health">
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <h1>Camera Health</h1>
+        <p>Live probe of each camera: FPS, latency, packet loss, decode errors. Sampled every 60s by <code>health_monitor.py</code>.</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn ghost" id="refresh-health">Refresh</button>
+      </div>
+    </div>
+    <div class="kpi-row">
+      <div class="kpi"><div class="kpi-label">Total</div><span class="kpi-value" id="h-total">—</span><div class="kpi-sub">Monitored cameras</div></div>
+      <div class="kpi"><div class="kpi-label">Online</div><span class="kpi-value good" id="h-online">—</span><div class="kpi-sub">≥75% expected FPS</div></div>
+      <div class="kpi"><div class="kpi-label">Degraded</div><span class="kpi-value warn" id="h-degraded">—</span><div class="kpi-sub">≥30% expected FPS</div></div>
+      <div class="kpi"><div class="kpi-label">Offline</div><span class="kpi-value bad" id="h-offline">—</span><div class="kpi-sub">No frames</div></div>
+    </div>
+    <div class="filters">
+      <button class="btn ghost sm h-filter active" data-filter="all">All</button>
+      <button class="btn ghost sm h-filter" data-filter="ONLINE">Online</button>
+      <button class="btn ghost sm h-filter" data-filter="DEGRADED">Degraded</button>
+      <button class="btn ghost sm h-filter" data-filter="OFFLINE">Offline</button>
+    </div>
+    <div id="health-grid" class="cam-grid">
+      <div class="empty">Loading health data…</div>
+    </div>
+  </div>
+</section>
   </main>
 </div>
 
@@ -1195,6 +1224,7 @@ function setTab(name) {
   if (name === "alerts")    loadAlerts();
   if (name === "cameras")   loadCameras();
   if (name === "watchlist") loadWatchlist();
+  if (name === "health")    loadCameraHealth();
 }
 document.querySelectorAll(".tab").forEach(b =>
   b.addEventListener("click", () => setTab(b.dataset.tab)));
@@ -1207,7 +1237,8 @@ document.addEventListener("keydown", e => {
     if (e.key === "Escape") e.target.blur();
     return;
   }
-  const map = { "1":"map", "2":"live", "3":"events", "4":"alerts", "5":"cameras", "6":"watchlist" };
+  const map = { "1":"map", "2":"live", "3":"events", "4":"alerts", "5":"cameras", "6":"watchlist", "7":"health" };
+
     if (map[e.key]) { setTab(map[e.key]); e.preventDefault(); }
   if (e.key === "/") { setTab("map"); setTimeout(() => $("search-plate").focus(), 80); e.preventDefault(); }
   if (e.key === "t" || e.key === "T") { $("theme-toggle").click(); }
@@ -1274,9 +1305,9 @@ let allCams = [];
    ═══════════════════════════════════════════════════════════ */
 async function loadHealth() {
   try {
-    const [h, s] = await Promise.all([api("/api/health"), api("/api/stats")]);
+    const s = await api("/api/stats");
     $("hdr-online").textContent = `${s.cameras_online ?? "—"} / ${s.cameras_total ?? "—"}`;
-    $("hdr-events").textContent = h.events ?? "—";
+    $("hdr-events").textContent = s.events ?? "—";
     $("hdr-alerts").textContent = s.alerts_new ?? "—";
     $("alert-count").textContent = s.alerts_new ?? "—";
   } catch (e) {
@@ -2181,7 +2212,115 @@ document.addEventListener("click", ev => {
   if (camId) openLiveModal(camId);
 });
 
+/* ═══════════════════════════════════════════════════════════
+   HEALTH TAB
+   ═══════════════════════════════════════════════════════════ */
+let healthState = { data: null, filter: "all" };
 
+async function loadCameraHealth() {
+  try {
+    const j = await api("/api/camera_health");
+    healthState.data = j;
+    renderCameraHealth();
+    const badge = $("health-badge");
+    if (badge && j.summary) {
+      badge.textContent = `${j.summary.online}/${j.summary.total}`;
+    }
+  } catch (e) {
+    $("health-grid").innerHTML = `<div class="empty">Health API unavailable · ${esc(e.message)}</div>`;
+  }
+}
+
+function drawSparkline(canvas, samples, key = "fps") {
+  const W = canvas.width  = canvas.clientWidth  * 2;
+  const H = canvas.height = canvas.clientHeight * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, W, H);
+  const vals = samples.map(s => s[key]).filter(v => v != null && !isNaN(v));
+  if (vals.length < 2) return;
+  const max = Math.max(...vals, 1);
+  const step = W / (vals.length - 1);
+  ctx.beginPath();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#3b82f6";
+  vals.forEach((v, i) => {
+    const x = i * step;
+    const y = H - (v / max) * (H - 6) - 3;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+  ctx.fillStyle = "rgba(59,130,246,0.15)";
+  ctx.fill();
+}
+
+async function loadSparkline(camId, canvas) {
+  try {
+    const j = await api(`/api/camera_health/${encodeURIComponent(camId)}?minutes=60`);
+    drawSparkline(canvas, j.samples || []);
+  } catch (_) {}
+}
+
+function renderCameraHealth() {
+  if (!healthState.data) return;
+  const { summary, cameras } = healthState.data;
+  $("h-total").textContent    = summary.total;
+  $("h-online").textContent   = summary.online;
+  $("h-degraded").textContent = summary.degraded;
+  $("h-offline").textContent  = summary.offline;
+
+  const list = healthState.filter === "all"
+    ? cameras
+    : cameras.filter(c => c.status === healthState.filter);
+
+  if (!list.length) {
+    $("health-grid").innerHTML = `<div class="empty"><strong>No matches</strong>Change the filter or wait for the next probe cycle.</div>`;
+    return;
+  }
+
+  $("health-grid").innerHTML = list.map(c => {
+    const cls = (c.status || "UNKNOWN").toLowerCase();
+    const fps = c.fps != null ? c.fps.toFixed(1) : "–";
+    const lat = c.latency_ms != null ? c.latency_ms + " ms" : "–";
+    const loss = c.packet_loss != null ? c.packet_loss.toFixed(1) + "%" : "–";
+    const avg = c.avg_fps_1h != null ? c.avg_fps_1h.toFixed(1) : "–";
+    return `<article class="cam-card" data-cam="${esc(c.camera_id)}">
+      <div class="cam-card-head">
+        <div>
+          <div class="cam-name">${esc(c.camera_id)}</div>
+          <div class="cam-id">checked ${c.checked_at ? fmtTime(c.checked_at) : "never"}</div>
+        </div>
+        <span class="status-pill ${cls === "online" ? "online" : "offline"}">${esc(c.status || "UNKNOWN")}</span>
+      </div>
+      <div class="cam-meta" style="grid-template-columns:1fr 1fr;gap:8px 16px">
+        <div class="cam-meta-item"><div class="label">FPS</div><div class="value">${fps}</div></div>
+        <div class="cam-meta-item"><div class="label">Latency</div><div class="value">${lat}</div></div>
+        <div class="cam-meta-item"><div class="label">Loss</div><div class="value">${loss}</div></div>
+        <div class="cam-meta-item"><div class="label">Avg 1h</div><div class="value">${avg}</div></div>
+      </div>
+      <div style="padding:0 16px 16px">
+        <canvas class="health-spark" style="width:100%;height:40px;display:block"></canvas>
+      </div>
+      ${c.error_count ? `<div style="padding:0 16px 12px;font-size:10.5px;color:var(--red)">errors: ${c.error_count}</div>` : ""}
+    </article>`;
+  }).join("");
+
+  list.forEach(c => {
+    const cv = document.querySelector(`[data-cam="${c.camera_id}"] canvas.health-spark`);
+    if (cv) loadSparkline(c.camera_id, cv);
+  });
+}
+
+document.querySelectorAll(".h-filter").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".h-filter").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    healthState.filter = btn.dataset.filter;
+    renderCameraHealth();
+  });
+});
+
+$("refresh-health")?.addEventListener("click", loadCameraHealth);
 
 /* ═══════════════════════════════════════════════════════════
    BOOT
@@ -2194,6 +2333,8 @@ setInterval(loadHealth, 10000);
 setInterval(() => loadLive(true), 5000);   // subsequent loads — toast new
 setInterval(loadAlerts, 15000);
 setInterval(loadCameras, 60000);
+loadCameraHealth();
+setInterval(loadCameraHealth, 30000);
 </script>
 </body>
 </html>
