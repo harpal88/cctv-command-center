@@ -36,3 +36,6 @@ build/
 run.txt
 cameras_sample.csv
 watchlist_sample.csv
+
+project_snapshot.json
+db/migrations/001_initial_schema.md
