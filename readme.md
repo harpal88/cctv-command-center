@@ -4,6 +4,14 @@
 
 **Gujarat Police Innovation Hackathon 2026 · Phase 1 (Sandbox Round)**
 
+
+# 📂 Complete submission:
+https://drive.google.com/drive/folders/1gcOpuv7R1c3ER5Wf-eYyenDlMWxz-iqV
+
+# 💻 GitHub:
+https://github.com/harpal88/cctv-command-center
+
+
 ---
 
 ## Overview
